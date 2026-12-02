@@ -1,9 +1,9 @@
 {
   "id": "obsidian-self-sync",
   "name": "Self-hosted Note Sync",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minAppVersion": "1.5.0",
-  "description": "Collaborate on Markdown notes through your own sync server.",
+  "description": "Sync notes, attachments, moves and deletions through your own server.",
   "author": "Obsidian Self Sync contributors",
   "isDesktopOnly": false
 }

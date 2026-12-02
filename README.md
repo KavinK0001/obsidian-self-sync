@@ -1,10 +1,10 @@
 # Self-hosted Note Sync for Obsidian
 
-Two people can open the same Markdown note in their own vaults and edit it. The plugin checks your server every 400 ms while Obsidian is running. Each device keeps ordinary Markdown files, so you can close the app, work offline and reconnect later. One server database represents one shared vault.
+Two people can open the same Markdown note in their own vaults and edit it. The server wakes connected devices when files change. The plugin batches local edits on a 400 ms timer and fetches only file entries that changed since its last check. Each device keeps ordinary Markdown files, so you can close the app, work offline and reconnect later. One server database represents one shared vault.
 
 ## Try it on one computer
 
-Use two test vaults for the first run. Connecting a vault shares all supported Markdown notes in it.
+Use two test vaults for the first run. Connecting a vault shares its visible notes, canvases and attachments with everyone using the same server token.
 
 1. From the project directory, start the server with Python 3. The server uses the standard library and listens on loopback by default. Keep the generated token for both clients and future restarts.
 
@@ -19,6 +19,13 @@ Use two test vaults for the first run. Connecting a vault shares all supported M
 3. Open the plugin settings in each vault. Enter `http://127.0.0.1:8765` and the same access token, then select **Connect**. Start with an empty second vault to download the first vault's notes.
 
 4. Create a note in the first vault. Once it appears in the second vault, open both copies. Add a heading on one side and a sentence on the other. To try offline reconciliation, stop the server, edit both copies and restart it with the same token and database. Both edits should appear in both vaults. The command **Show sync status** lists notes needing attention.
+
+## Upgrade an existing vault to 0.2
+
+1. Back up your vaults and database. With the server stopped, you can use `sqlite3 notes.sqlite3 ".backup 'before-0.2.sqlite3'"`.
+2. Disable the plugin in each vault. Copy the new `plugin/main.js` and `plugin/manifest.json` over the installed files. Keep each vault’s `data.json`, which contains its token, sync state and any request awaiting acknowledgement.
+3. Restart the updated server with the same database and token (or the same `--token-from-vault` command). It assigns stable file IDs to existing notes. Enable the updated plugin on each device. Older clients receive an upgrade message.
+4. Try moving a small image into a subfolder and then deleting it. Check the second vault after each action. A propagated deletion of an unchanged file moves the local copy into Obsidian’s vault trash.
 
 ## If Obsidian says “Invalid access token”
 
@@ -39,9 +46,9 @@ Paste only the displayed value into **Access token** in each vault and click **C
 
 ## Run on another host
 
-Run the same Python command on the host with a persistent database path. Put an HTTPS reverse proxy in front of the loopback listener and use its HTTPS URL on each device. For example, a Caddy site block with `reverse_proxy 127.0.0.1:8765` forwards requests to the server. Set the proxy request body limit to at least 3.1 MB if you configure one. Keep the process running with your host's service manager.
+Run the same Python command on the host with a persistent database path. Put an HTTPS reverse proxy in front of the loopback listener and use its HTTPS URL on each device. For example, a Caddy site block with `reverse_proxy 127.0.0.1:8765` forwards requests to the server. Set the proxy request body limit to at least 23 MB if you configure one. Keep the process running with your host's service manager.
 
-Everyone with the token has read and write access to this vault. The server can read note contents. The plugin keeps the token, acknowledged text and pending request in its local plugin data. Back up the live database using SQLite's backup command, such as `sqlite3 notes.sqlite3 ".backup 'notes-backup.sqlite3'"`. The database includes note history and the identity that clients recognize on reconnect.
+Everyone with the token has read and write access to this vault. The server can read note contents. The plugin keeps the token, acknowledged text, attachment checksums and pending request in its local plugin data. Back up the live database using SQLite's backup command, such as `sqlite3 notes.sqlite3 ".backup 'notes-backup.sqlite3'"`. The database includes note history and the identity that clients recognize on reconnect.
 
 ## How edits merge
 
@@ -51,12 +58,17 @@ The plugin saves a request ID before uploading. If the reply gets lost, a retry 
 
 When two nonempty notes already differ at first connection, sync pauses for that path. To keep both versions, move the local note to a new unused name. The plugin can then upload it and download the remote original.
 
-## Prototype limits
+## Files, moves and conflicts
 
-- Supported files are visible Markdown notes up to 256,000 Unicode characters. Attachments, canvases and hidden folders are outside the sync scope.
-- Renaming publishes a note under its new path. The original stays on the server. File deletions are local.
-- Updates use polling and whole-note snapshots. Latency depends on the network, vault size and queued changes. The server retains revisions and request receipts indefinitely, so disk usage grows with editing activity.
-- Shared cursors, collaborator presence, per-user permissions and end-to-end encryption are future work.
+- Markdown supports character-level merging for notes up to 256,000 Unicode characters. An edit to a known note uploads the replacement text and its range. A conflicting merge can return the full merged note.
+- Other visible files, including images, PDFs and canvases, sync as whole files up to 16 MiB each. If two devices change the same attachment differently, the plugin pauses that file and reports it under **Show sync status**. Rename the local version to an unused name to keep both.
+- Moves within the same file type retain the file ID. Folder moves follow each tracked descendant. An occupied destination pauses the move. A rename between Markdown and another file type publishes the new file separately.
+- While the plugin is running, pending moves and deletes are saved locally, including when the server is offline. On startup it detects missing previously synced files. A rename performed entirely while Obsidian was closed appears as a removal plus a new file.
+- If a peer has newer content when a deletion arrives, the changed copy survives. A locally edited file can be published again after a remote delete. Files restored from vault trash can sync again.
+
+## Remaining limits
+
+Dot-prefixed paths (including plugin settings and vault trash) and empty folders stay local. Canvases sync as binary files and require manual resolution for simultaneous edits. Server notifications use authenticated HTTP long polling with a periodic reconnect and a polling fallback. Attachments transfer in one request. Revision history, deletion records and retry receipts still grow over time. Shared cursors, collaborator presence, per-user permissions and end-to-end encryption remain open.
 
 ## Run the tests
 
