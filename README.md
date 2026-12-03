@@ -2,6 +2,45 @@
 
 Two people can open the same Markdown note in their own vaults and edit it. The server wakes connected devices when files change. The plugin batches local edits on a 400 ms timer and fetches only file entries that changed since its last check. Each device keeps ordinary Markdown files, so you can close the app, work offline and reconnect later. One server database represents one shared vault.
 
+## Deploy the published image with Dockge
+
+The **Publish sync image** GitHub Actions workflow tests the server, starts a test container, then publishes AMD64 and ARM64 images to GitHub Container Registry. Pushing the workflow or a change to the image sources on `main` triggers it. To rerun it, select **Actions → Publish sync image → Run workflow** on `main`. The workflow uses GitHub’s built-in token.
+
+1. Wait for the publish job to succeed. For anonymous pulls, open the image under **GitHub profile → Packages → obsidian-self-sync → Package settings** and set the package visibility to public. For a private image, configure Dockge’s registry credentials for `ghcr.io` with your GitHub username and a classic token with `read:packages`.
+2. In Dockge, select **+ Compose**, name the stack `obsidian-self-sync`, and paste the contents of [compose.dockge.yaml](compose.dockge.yaml) into the Compose editor.
+3. In the stack’s **.env** editor, add `SYNC_TOKEN=your-token`. For a fresh database, generate a value with `openssl rand -hex 32`. For a previously paired vault, import its database before starting the stack and reuse its sync token. Use the same stack name for the import and deployment so both use the same named volume.
+4. Click **Deploy**. On the home server, run `tailscale serve --bg http://127.0.0.1:8765` and enter the printed HTTPS URL and sync token in the laptop and phone plugins. Connect the laptop first, then the empty phone vault.
+5. To install a later build, use Dockge’s **Update** action. To deploy a specific build, replace `latest` with `sha-<full commit SHA>`.
+
+## Run on a home server with Docker Compose
+
+Use a checkout containing `compose.yaml`. Run the commands below from that directory on your home server with Docker Engine and the Compose plugin installed. The container runs the Python server as an unprivileged user and stores its SQLite database in the `sync-data` named volume.
+
+**Fresh vault.** Create the token file once. The subshell protects an existing `.env` from being overwritten.
+
+```bash
+(umask 077; set -C; printf 'SYNC_TOKEN=%s\n' "$(openssl rand -hex 32)" > .env)
+```
+
+**Existing server.** To keep an already-paired vault, create a private `.env` containing `SYNC_TOKEN=your-existing-token`. Stop the old server, take a consistent SQLite backup, and transfer the backup to the Compose directory as `transfer.sqlite3`. For example, on the old host run `sqlite3 notes.sqlite3 ".backup 'transfer.sqlite3'"`. Before the first Compose startup, import it into the new volume. The command uses exclusive creation so it fails if the volume already contains a database.
+
+```bash
+docker compose build
+docker compose run --rm --no-deps -T sync python -c 'import shutil, sys; f = open("/data/notes.sqlite3", "xb"); shutil.copyfileobj(sys.stdin.buffer, f); f.close()' < transfer.sqlite3
+```
+
+**Start and connect.** For either setup, run:
+
+```bash
+docker compose up -d --build --wait
+docker compose ps
+tailscale serve --bg http://127.0.0.1:8765
+```
+
+Compose publishes port 8765 on the home server’s loopback interface. Tailscale Serve on the host gives your devices a private HTTPS URL. Enter that URL and the value of `SYNC_TOKEN` in the Obsidian plugin on your laptop. Once the laptop finishes uploading, connect an empty vault on your phone using the same settings. Keep the home server online while devices sync.
+
+Use `docker compose logs --tail=50 sync` for startup errors. Rebuild after updating the checkout with `docker compose up -d --build --wait`. Running `docker compose down` keeps the database volume. The `-v` flag deletes it. Keep using the same Compose project name or directory so future deployments find that volume.
+
 ## Try it on one computer
 
 Use two test vaults for the first run. Connecting a vault shares its visible notes, canvases and attachments with everyone using the same server token.

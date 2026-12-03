@@ -1,0 +1,13 @@
+services:
+  sync:
+    image: ghcr.io/kavink0001/obsidian-self-sync:latest
+    restart: unless-stopped
+    environment:
+      SYNC_TOKEN: ${SYNC_TOKEN:?Set SYNC_TOKEN in the stack .env}
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - sync-data:/data
+
+volumes:
+  sync-data:

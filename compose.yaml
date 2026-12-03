@@ -1,0 +1,27 @@
+services:
+  sync:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - sync-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import os, urllib.request
+          request = urllib.request.Request("http://127.0.0.1:8765/v2/files?since=999999999999999999",
+              headers={"Authorization": "Bearer " + os.environ["SYNC_TOKEN"]})
+          with urllib.request.urlopen(request, timeout=3) as response:
+              response.read()
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
+volumes:
+  sync-data:
